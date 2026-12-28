@@ -72,7 +72,7 @@ no duplicated objects, matching light, color and perspective. Keep the two outer
 指令换成外扩句式并加"水平线不许倾斜"（2026-12-07 实测：说理式提示词「连续照片/配对合并/规则清单」全部无效，
 比值 2.7~3.4，物体永远不合并；挖灰按外扩补，比值 1.1~1.5）：
 ```
-Outpaint <Picture 1>: replace the solid gray vertical strip with a seamless continuation of the scene, keeping the
+Outpaint the solid gray vertical strip in the center of the image with a seamless continuation of the scene, keeping the
 existing picture unchanged. Continue everything the strip crosses - objects, patterns, lines and colours - so it
 looks like one continuous photo. All horizontal edges must stay exactly at their original height and slope: do not
 tilt, do not bend, do not shift anything up or down. Do not leave any gray and do not add new objects.
@@ -83,7 +83,7 @@ tilt, do not bend, do not shift anything up or down. Do not leave any gray and d
 1. `gap_width_deg` 选缺多少度（20°~60°；**这是改动量的硬下限**）
 2. 编辑指令用外扩：
 ```
-Outpaint <Picture 1>: replace the solid gray areas with a seamless continuation of the scene, keeping the existing
+Outpaint the solid gray areas in the center of the image with a seamless continuation of the scene, keeping the existing
 picture unchanged. Scene: <场景描述>
 ```
 3. 贴回选 **Repair Area Only**（默认）→ 其余像素完全不动、保住原分辨率；选 **Full Image** 则输出整张重绘图（分辨率=重绘档位）
@@ -109,3 +109,46 @@ fov 由两者自动推导（`2×(cover+horizontal_feather_px+15)`，默认 20+20
 - 洞区/极点区的内容是新画的；要更清晰就把 `work_megapixels`（补洞）或 `view_size_px`（极点）调高。
 - 源图边缘若有 1~4px 白边，先裁掉。
 - 节点包需要**重启 ComfyUI** 才会加载。
+
+## 集成进生成工作流（第四版，2026-12-13）
+
+第四版右侧新增修复区（默认全关）：修复A 居中小修 / 修复B 拉高块 / 修复C 补洞，三阶段横排，
+每组一个 **LazySwitch 布尔开关**（true=执行修复，false=直通原图——惰性求值，关的阶段整段不执行）。
+输入自动接生图/编辑共用的解码出口；种子「修复种子」固定、三阶段共用；每阶段出一张预览图；
+最终成品 SaveImage 在最右。全关时 = 纯生成工作流，行为不变。
+
+注意：本实例 **未装 rgthree**（独立版里的 rgthree 标签/FGB 是缺失占位，不影响执行）；
+集成版因此用 LazySwitch 而不是 Fast Groups Bypasser。
+## 区域可视化预览（防误改人脸 / 看清三层区域）
+
+在 `Fox-Panorama Seam Repair Prepare`、`Fox-Panorama Seam Fill Prepare`、`Fox-Panorama Pole Repair Prepare`（以及对应 Apply 节点）底部有一个原生按钮 **`🗺️ 区域预览（点击展开/调参避人脸）`**。点击后弹出大窗口：
+
+- **蓝框 = 模型参考可见区**：模型看得到这一圈用来理解周围环境，但**不会贴回**这里。
+- **橙色热力 = 实际贴回权重**（与后端 `PanoSeamApply` / `PanoPoleApply` 逐像素 `linspace` / `smoothstep` 公式一致）：越深改动越彻底，**无色处像素 100% 保持原图**。
+- **模型实际收到的工作图**同步显示：接缝旋转 180° 拼合后的裁窗与灰条位置；极点透视窗 FOV 与灰盘大小。
+- **鼠标悬停查改动率**：把鼠标移到接缝附近任意位置（比如人脸），顶部实时显示「100% 被替换 / xx% 羽化混合 / 模型看得到但不贴回 / 100% 原图」。
+- **直接拖动调位置避开人脸**：在弹窗下方的接缝实景展开图上**按住鼠标左键上下拖动**，或在右侧滑条调 `vertical_offset_pct`（垂直位置偏移）、`crop_height_pct`（裁窗高），把人脸上移到橙红热力区之外；也可一键点「避开中景人物 / 窄带保人脸」预设。所有调整直接写回节点参数，并自动读取连线上 Apply 节点的贴回参数（未接贴回节点时读取不到，标签会提示「未接贴回」）。
+- 若贴回带宽小于「灰洞宽 + 两侧羽化」，面板会红字警告可能露灰边。
+
+## 极点与接缝默认配方（2026-12-27 端到端实测通过）
+
+### 天顶 / 天底（室内吊顶/地板）
+实测证明：**挖圆形灰盘（任何 carve>0）配 `gray circle` 外扩句，模型容易把圆洞画成天窗或圆形吸顶灯**；`carve=0` 配合纯材质延续句最稳：
+- `carve_radius_deg = 0`（不挖圆洞）
+- `coverage_radius_deg = 10`、`feather_width_deg = 25`、`view_size_px = 1536`（`fov = 2×(10+25+15) = 100°`，距极点 35° 以外 100% 原图不动）
+- 种子固定（工作流默认 `19960422`）
+- 提示词写周围表面的具体颜色材质延续（不写 sky、window、gray 等词）：
+  - 天顶：`Smooth, continuous flat indoor ceiling plaster with warm pastel peach-orange colour and soft even lighting. Clean, uninterrupted matte ceiling surface.`
+  - 天底：`Smooth, continuous indoor floor surface matching the surrounding floor colour, texture and material. Clean, uninterrupted flat floor surface.`
+
+### 接缝小修
+- `crop_width_pct = 16`、`crop_height_pct = 41`、`work_megapixels = 2.0`、`carve_width_pct = 25`
+- `apply_width_pct = 35`（**贴回带宽必须大于灰带宽 + 两侧羽化，否则会露灰边**，预览面板会自动红字报警）、`horizontal_feather_px = 16`、`vertical_feather_px = 32`
+- 提示词用 `Outpaint <Picture 1>: replace the solid gray vertical strip ...`
+- 实测接缝列差从 **3.04（自然波动比 0.68）降至 0.36（比值 0.088）**。
+
+### 补丁发软怎么改善（实测有效）
+- 默认 1MP 接缝修补块的贴回区锐度约为原图同区域的 **42%**（补丁偏软）；
+- 提升到 **`work_megapixels = 4.0` + 透视窗 `view_size_px = 2048`（在 `MiniMaxH3ImageConditioning` 上显式给 `width=2048, height=2048`）**，接缝贴回区锐度提升至原图的 **约 90%**（天顶甚至超过原图 1.6 倍），耗时相应增加。
+
+独立版工作流 `全景修复 I 接缝与极点 I 独立版.json` 已按上述实测最终参数设置并默认开启「接缝 → 天顶 → 天底」直接串联主链（接缝补洞组默认关闭作为独立分支，原始文件已在 `_backups` 备份）。
