@@ -152,3 +152,7 @@ fov 由两者自动推导（`2×(cover+horizontal_feather_px+15)`，默认 20+20
 - 提升到 **`work_megapixels = 4.0` + 透视窗 `view_size_px = 2048`（在 `MiniMaxH3ImageConditioning` 上显式给 `width=2048, height=2048`）**，接缝贴回区锐度提升至原图的 **约 90%**（天顶甚至超过原图 1.6 倍），耗时相应增加。
 
 独立版工作流 `全景修复 I 接缝与极点 I 独立版.json` 已按上述实测最终参数设置并默认开启「接缝 → 天顶 → 天底」直接串联主链（接缝补洞组默认关闭作为独立分支，原始文件已在 `_backups` 备份）。
+
+## License
+
+MIT License，详见 [LICENSE](./LICENSE)。
